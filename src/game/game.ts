@@ -19,6 +19,8 @@ import {
   LampSwitch, NoteClue, PetTalk, SightToy, SleepListen, Throwable,
 } from './interact';
 import { preloadModels } from '../core/assets';
+import { disposeObject } from '../core/dispose';
+import { angleDiff } from './npc';
 
 export interface GameUI {
   inspect(d: { title: string; text: string; object?: THREE.Object3D; category: string }, onClose: () => void): void;
@@ -84,6 +86,8 @@ export class Game implements GameCtx {
   private activeConvo: { def: LevelDef['conversations'][number]; line: number; t: number; heard: boolean } | null = null;
   stats = { spotted: 0, dusted: 0, cheer: 0, spells: 0, cookies: 0, broken: 0, lightsOut: 0, maxDetection: 0, pets: 0 };
   private anims: { f: (t: number) => void; t: number; dur: number }[] = [];
+  /** delayed callbacks on game time: they pause with the game and die with it */
+  private timers: { at: number; f: () => void }[] = [];
   private heartbeat = 0;
   private catchFlash = 0;
   showCones = settings.showVisionCones;
@@ -252,6 +256,9 @@ export class Game implements GameCtx {
 
   animate(f: (t: number) => void, dur: number) { this.anims.push({ f, t: 0, dur }); }
 
+  /** Run `f` after `seconds` of game time (never while paused, never after the mission ends). */
+  after(seconds: number, f: () => void) { this.timers.push({ at: this.time + seconds, f }); }
+
   cluesFound() { return this.found.length; }
 
   canAct() {
@@ -315,7 +322,8 @@ export class Game implements GameCtx {
     if (this.carrying?.def.kind === 'treat' && n.def.treat && !n.befriended) {
       const t = this.carrying;
       this.carrying = null;
-      this.scene.remove(t.mesh);
+      // carried items hang off the camera's carry anchor, not the scene
+      t.mesh.removeFromParent();
       t.state = 'broken';
       n.befriended = true;
       n.state = 'befriended';
@@ -333,14 +341,13 @@ export class Game implements GameCtx {
     if (n.def.kind === 'cat') audio.animal('purr', n.body.headWorld(), 0.4);
     let t = 0;
     lines.forEach((line, i) => {
-      window.setTimeout(() => {
-        if (this.ended) return;
+      this.after(t, () => {
         this.hud.subtitle(n.name, line, Math.min(6, 2 + line.length * 0.045), colorFor(n.def.id));
         if (i === lines.length - 1) {
           const clue = this.def.clues.find((c) => c.source.kind === 'talk' && c.source.npc === n.def.id);
-          if (clue) window.setTimeout(() => this.foundClue(clue), 1200);
+          if (clue) this.after(1.2, () => this.foundClue(clue));
         }
-      }, t * 1000);
+      });
       t += Math.min(6, 2 + line.length * 0.045) + 0.2;
     });
   }
@@ -349,11 +356,11 @@ export class Game implements GameCtx {
     const lines = (c.source as Extract<ClueDef['source'], { kind: 'sleeptalk' }>).lines;
     let t = 0;
     lines.forEach((line, i) => {
-      window.setTimeout(() => {
-        if (this.ended || n.state !== 'sleep') return;
+      this.after(t, () => {
+        if (n.state !== 'sleep') return;
         this.hud.subtitle(`${n.name} (asleep)`, line, 3.2, colorFor(n.def.id));
-        if (i === lines.length - 1) window.setTimeout(() => this.foundClue(c), 800);
-      }, t * 1000);
+        if (i === lines.length - 1) this.after(0.8, () => this.foundClue(c));
+      });
       t += 3.3;
     });
   }
@@ -440,6 +447,13 @@ export class Game implements GameCtx {
       a.f(Math.min(1, a.t / a.dur));
       if (a.t >= a.dur) this.anims.splice(i, 1);
     }
+    if (this.timers.length) {
+      const due = this.timers.filter((t) => t.at <= this.time);
+      if (due.length) {
+        this.timers = this.timers.filter((t) => t.at > this.time);
+        for (const t of due) if (!this.ended) t.f();
+      }
+    }
 
     const modal = this.ui.isModalOpen();
     const canMove = !modal && !this.ended && !this.hiding && this.abilities.active !== 'morph' && this.abilities.active !== 'sight' && this.intro <= 0.6;
@@ -447,13 +461,14 @@ export class Game implements GameCtx {
     // look
     if (!modal && !this.ended) {
       if (this.hiding) {
-        this.hideYaw -= inp.mouseDX * 0.0022;
-        this.hidePitch = THREE.MathUtils.clamp(this.hidePitch - inp.mouseDY * 0.0022, -0.5, 0.4);
+        const [dy, dp] = this.player.lookDelta();
+        this.hideYaw += dy;
+        this.hidePitch = THREE.MathUtils.clamp(this.hidePitch + dp, -0.5, 0.4);
         const lim = 0.9;
         const d = angleDiff(this.hideYaw, this.hiding.lookYaw);
         if (Math.abs(d) > lim) this.hideYaw = this.hiding.lookYaw + Math.sign(d) * lim;
       } else if (!this.abilities.active || this.abilities.active === 'shimmer' || this.abilities.active === 'lure') {
-        this.player.look(dt);
+        this.player.look();
       }
     }
 
@@ -587,7 +602,7 @@ export class Game implements GameCtx {
     if (slot !== this.lastChime) {
       this.lastChime = slot;
       const n = cm >= 30 ? 1 : ((ch % 12) || 12);
-      for (let i = 0; i < Math.min(n, 12); i++) window.setTimeout(() => audio.play('sfx/bong', { volume: 0.35, rate: 0.8 }), i * 900);
+      for (let i = 0; i < Math.min(n, 12); i++) this.after(i * 0.9, () => audio.play('sfx/bong', { volume: 0.35, rate: 0.8 }));
       const left = this.def.minutes * 60 - this.time;
       if (left < this.def.minutes * 60 * 0.3) this.toast(`🕰️ ${ch % 12 || 12}:${String(cm).padStart(2, '0')} — Santa’s sleigh is getting closer!`, 'gold');
     }
@@ -650,13 +665,10 @@ export class Game implements GameCtx {
       if (score < bestScore) { bestScore = score; best = i; }
     }
     if (best) {
-      const p = best.prompt(this);
-      const b = best.blocked(this);
-      if (p || b) {
+      const blocked = best.blocked(this);
+      if (best.prompt(this) || blocked) {
         this.focus = best;
-        this.focusBlocked = p ? b : b;
-        if (p && !b) this.focusBlocked = null;
-        if (!p) this.focusBlocked = b;
+        this.focusBlocked = blocked;
       }
     }
   }
@@ -689,7 +701,7 @@ export class Game implements GameCtx {
     if (this.player.crouched) v *= 0.55;
     const sp = this.player.speed;
     v *= sp < 0.2 ? 0.75 : this.player.sprinting ? 1.35 : 1;
-    if (ps.invisible || ps.morphed || ps.hiddenSpot || ps.sight && false) v = 0;
+    if (ps.invisible || ps.morphed || ps.hiddenSpot) v = 0;
     if (ps.inCloud) v *= 0.1;
     if (ps.inBox) v = sp > 0.2 ? 0.22 : 0;
     if (ps.sight) v = Math.min(v, 0.6); // body left standing still in place
@@ -732,16 +744,16 @@ export class Game implements GameCtx {
         mesh.position.y = 0.29;
         const tape = new THREE.Mesh(new THREE.BoxGeometry(0.63, 0.005, 0.1), new THREE.MeshStandardMaterial({ color: 0xd8b98a }));
         tape.position.y = 0.585;
+        mesh.castShadow = tape.castShadow = true;
         box.add(mesh, tape);
         this.boxMesh = box;
         this.scene.add(box);
       }
       this.boxMesh.position.copy(this.player.pos);
       this.boxMesh.rotation.y = this.player.yaw;
-      this.boxMesh.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = true; });
-    } else if (this.boxMesh && this.boxMesh.parent) {
-      this.boxMesh.visible = true;
+    } else if (this.boxMesh) {
       this.scene.remove(this.boxMesh);
+      disposeObject(this.boxMesh);
       this.boxMesh = null;
     }
   }
@@ -843,14 +855,14 @@ export class Game implements GameCtx {
   }
 
   dispose() {
-    for (const n of this.npcs) n.dispose();
-    // free GPU buffers (shared model geometry simply re-uploads if reused later)
-    this.scene.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.geometry) m.geometry.dispose();
-      const mats = m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : [];
-      for (const mat of mats) mat.dispose();
-    });
+    // stop anything still scheduled from touching the HUD / UI after we're gone
+    this.ended = true;
+    this.timers = [];
+    this.abilities?.endActive();
+    // Free GPU resources while NPC bodies and cones are still in the scene (the camera,
+    // and with it any held item, is in there too). Shared model geometry and cached
+    // textures simply re-upload if a later scene uses them again.
+    disposeObject(this.scene);
     this.scene.clear();
   }
 }
@@ -860,13 +872,6 @@ export function colorFor(id: string) {
   let h = 0;
   for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) | 0;
   return PALETTE[Math.abs(h) % PALETTE.length];
-}
-
-function angleDiff(a: number, b: number) {
-  let d = a - b;
-  while (d > Math.PI) d -= Math.PI * 2;
-  while (d < -Math.PI) d += Math.PI * 2;
-  return d;
 }
 
 export { ELF };

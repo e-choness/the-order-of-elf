@@ -15,5 +15,7 @@ declare module 'n8ao' {
       screenSpaceRadius: boolean;
     };
     setQualityMode(mode: 'Performance' | 'Low' | 'Medium' | 'High' | 'Ultra'): void;
+    /** inherited from postprocessing's Pass */
+    dispose(): void;
   }
 }

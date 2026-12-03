@@ -47,9 +47,19 @@ export async function validateLevel(id: string) {
     if ((s.kind === 'talk' || s.kind === 'sleeptalk') && !def.npcs.some((n) => n.id === s.npc)) issues.push(`clue ${c.id}: missing npc ${s.npc}`);
     if (s.kind === 'conversation' && !def.conversations.some((cv) => cv.id === s.convo)) issues.push(`clue ${c.id}: missing convo ${s.convo}`);
   }
+  const npcIds = new Set(def.npcs.map((n) => n.id));
+  const clueIds = new Set(def.clues.map((c) => c.id));
   for (const cv of def.conversations) {
     if (!nav.walkable(cv.where[0], cv.where[1])) issues.push(`convo ${cv.id} spot not walkable`);
+    for (const id of cv.who) if (!npcIds.has(id)) issues.push(`convo ${cv.id}: missing npc ${id}`);
+    for (const [id] of cv.lines) if (!cv.who.includes(id)) issues.push(`convo ${cv.id}: speaker ${id} is not in the conversation`);
+    if (cv.clue && !clueIds.has(cv.clue)) issues.push(`convo ${cv.id}: missing clue ${cv.clue}`);
   }
+  // the verdict must be reachable
+  const giftIds = new Set(def.gifts.map((g) => g.id));
+  if (!giftIds.has(def.answer.gift)) issues.push(`answer gift ${def.answer.gift} is not on the shortlist`);
+  if (def.minCluesForReport > def.clues.length) issues.push(`needs ${def.minCluesForReport} clues to report but only ${def.clues.length} exist`);
+  if (clueIds.size !== def.clues.length) issues.push('duplicate clue ids');
   for (const t of def.throwables) {
     const g = surfaceAt(t.x, t.z, t.y);
     if (Math.abs(g - t.y) > 0.08) issues.push(`throwable ${t.kind} (${t.x},${t.y},${t.z}) surface ${g.toFixed(2)}`);

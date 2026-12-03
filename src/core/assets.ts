@@ -11,7 +11,11 @@ const texLoader = new THREE.TextureLoader();
 const models = new Map<string, THREE.Group>();
 const textures = new Map<string, THREE.Texture>();
 
-/** Material names in the Kenney kits that should glow at night. */
+/**
+ * Material-name prefixes in the Kenney kits that should glow at night. Matched as a
+ * prefix only: colour names such as "metalLight" or "brownLight" (fridges, washers,
+ * bread…) must not light up.
+ */
 const EMISSIVE_HINTS: Record<string, [number, number]> = {
   lamp: [0xffd9a0, 2.2],
   light: [0xffd9a0, 2.2],
@@ -40,7 +44,7 @@ export async function loadModel(path: string): Promise<THREE.Group> {
           mat.opacity = 0.45;
         }
         for (const [k, [c, i]] of Object.entries(EMISSIVE_HINTS)) {
-          if (mat.name.toLowerCase().includes(k)) {
+          if (mat.name.toLowerCase().startsWith(k)) {
             mat.emissive = new THREE.Color(c);
             mat.emissiveIntensity = i;
           }

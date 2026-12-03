@@ -9,12 +9,12 @@ attribute vec4 aColor;
 attribute float aAngle;
 varying vec4 vColor;
 varying float vAngle;
-uniform float uScale;
+uniform float uViewH;
 void main() {
   vColor = aColor;
   vAngle = aAngle;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  gl_PointSize = aSize * uScale / max(0.05, -mv.z);
+  gl_PointSize = aSize * uViewH * 0.62 / max(0.05, -mv.z);
   gl_Position = projectionMatrix * mv;
 }`;
 
@@ -33,6 +33,14 @@ void main() {
   gl_FragColor = vec4(vColor.rgb * t.rgb * uBoost, a);
   #include <colorspace_fragment>
 }`;
+
+/**
+ * Drawing-buffer height in pixels, shared by every point-sprite shader (particles,
+ * snowfall) so sprites keep the same on-screen size at any pixel ratio / quality.
+ * The renderer keeps it up to date on resize.
+ */
+export const viewportHeight = { value: window.innerHeight };
+export function setViewportHeight(px: number) { viewportHeight.value = px; }
 
 export interface EmitOpts {
   pos: THREE.Vector3;
@@ -96,7 +104,7 @@ export class ParticleSystem {
     this.material = new THREE.ShaderMaterial({
       uniforms: {
         uMap: { value: typeof texture === 'string' ? loadTexture(`particles/${texture}.png`, false) : texture },
-        uScale: { value: window.innerHeight * 0.62 },
+        uViewH: viewportHeight,
         uBoost: { value: 1 },
       },
       vertexShader: vert,
@@ -109,7 +117,6 @@ export class ParticleSystem {
     this.points = new THREE.Points(this.geo, this.material);
     this.points.frustumCulled = false;
     this.points.renderOrder = 5;
-    window.addEventListener('resize', () => { this.material.uniforms.uScale.value = window.innerHeight * 0.62; });
   }
 
   emit(o: EmitOpts) {
@@ -189,20 +196,15 @@ export class FX {
   hearts = new ParticleSystem('symbol_01', 60, false);
   light = new ParticleSystem('star_07', 200, true);
 
+  /** draw order: smoke first so additive sparkles land on top */
+  private all = [this.smoke, this.fire, this.magic, this.cheer, this.sparkle, this.glitter, this.light, this.zzz, this.hearts];
+
   constructor() {
-    for (const s of [this.smoke, this.fire, this.magic, this.cheer, this.sparkle, this.glitter, this.light, this.zzz, this.hearts]) this.group.add(s.points);
+    for (const s of this.all) this.group.add(s.points);
   }
 
   update(dt: number) {
-    this.fire.update(dt);
-    this.sparkle.update(dt);
-    this.glitter.update(dt);
-    this.magic.update(dt);
-    this.smoke.update(dt);
-    this.cheer.update(dt);
-    this.zzz.update(dt);
-    this.hearts.update(dt);
-    this.light.update(dt);
+    for (const s of this.all) s.update(dt);
   }
 
   burst(pos: THREE.Vector3, colors: THREE.ColorRepresentation[] = [0xfff2a8, 0xffd36e, 0xff8fa3, 0x9be7ff], count = 40, spread = 2.4) {

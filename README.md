@@ -175,7 +175,7 @@ flowchart LR
 
 | Layer | What |
 | --- | --- |
-| Rendering | three.js r186 · pmndrs postprocessing (N8AO, mip bloom, SMAA, AgX) · custom grading pass |
+| Rendering | three.js r187 · pmndrs postprocessing (N8AO, mip bloom, SMAA, AgX) · custom grading pass |
 | World | procedural house builder (walls, openings, trim, roof), Kenney CC0 props, canvas textures |
 | AI | grid A* with string-pulling, perception (sight/hearing/smell), routines & conversations |
 | Audio | Web Audio: HRTF sound effects, live-synthesised public-domain carols that react to tension |

@@ -16,11 +16,41 @@ interface SaveData {
 
 const KEY = 'elf.save.v2';
 
+const ENDINGS = ['promotion', 'recognition', 'demotion'] as const;
+
+function num(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+}
+
+/** Rebuild the save from storage field by field, dropping anything malformed. */
+function sanitize(raw: unknown): SaveData {
+  const out: SaveData = { missions: {}, seenIntro: false, totalCookies: 0 };
+  if (!raw || typeof raw !== 'object') return out;
+  const src = raw as Record<string, unknown>;
+  out.seenIntro = src.seenIntro === true;
+  out.totalCookies = num(src.totalCookies) ?? 0;
+  const missions = src.missions;
+  if (missions && typeof missions === 'object') {
+    for (const [id, r] of Object.entries(missions as Record<string, unknown>)) {
+      if (!r || typeof r !== 'object') continue;
+      const m = r as Record<string, unknown>;
+      out.missions[id] = {
+        completed: m.completed === true,
+        bestEnding: ENDINGS.find((e) => e === m.bestEnding),
+        bestRank: num(m.bestRank),
+        bestTime: num(m.bestTime),
+        ghost: m.ghost === true,
+      };
+    }
+  }
+  return out;
+}
+
 function load(): SaveData {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { missions: {}, seenIntro: false, totalCookies: 0, ...JSON.parse(raw) };
-  } catch { /* ignore */ }
+    if (raw) return sanitize(JSON.parse(raw));
+  } catch { /* storage unavailable or corrupt */ }
   return { missions: {}, seenIntro: false, totalCookies: 0 };
 }
 

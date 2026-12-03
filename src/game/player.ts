@@ -110,12 +110,19 @@ export class Player {
     this.updateCamera(0);
   }
 
-  look(dt: number) {
-    const s = 0.0022 * settings.sensitivity;
-    this.yaw -= this.input.mouseDX * s;
-    this.pitch -= this.input.mouseDY * s * (settings.invertY ? -1 : 1);
-    this.pitch = THREE.MathUtils.clamp(this.pitch, -1.45, 1.45);
-    void dt;
+  /**
+   * This frame's mouse look as [yaw, pitch] deltas with sensitivity and invert-Y
+   * applied. Every camera mode (walking, hiding, morph, second sight) uses it.
+   */
+  lookDelta(base = 0.0022): [number, number] {
+    const s = base * settings.sensitivity;
+    return [-this.input.mouseDX * s, -this.input.mouseDY * s * (settings.invertY ? -1 : 1)];
+  }
+
+  look() {
+    const [dy, dp] = this.lookDelta();
+    this.yaw += dy;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + dp, -1.45, 1.45);
   }
 
   forward() {

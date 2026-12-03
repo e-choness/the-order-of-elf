@@ -36,11 +36,41 @@ export const defaultSettings: Settings = {
   crouchToggle: true,
 };
 
+const RANGES: Partial<Record<keyof Settings, [number, number]>> = {
+  masterVolume: [0, 1], musicVolume: [0, 1], sfxVolume: [0, 1], sensitivity: [0.2, 3], fov: [60, 100],
+};
+const CHOICES: Partial<Record<keyof Settings, readonly string[]>> = {
+  quality: ['low', 'medium', 'high', 'ultra'],
+  subtitleSize: ['small', 'medium', 'large'],
+};
+
+/** Keep only known keys with the right type and range, so stale or hand-edited storage can't break the game. */
+function sanitize(raw: unknown): Settings {
+  const out = { ...defaultSettings };
+  if (!raw || typeof raw !== 'object') return out;
+  const src = raw as Record<string, unknown>;
+  for (const k of Object.keys(defaultSettings) as (keyof Settings)[]) {
+    const v = src[k];
+    const def = defaultSettings[k];
+    if (typeof v !== typeof def) continue;
+    if (typeof v === 'number') {
+      const r = RANGES[k];
+      if (!Number.isFinite(v)) continue;
+      (out as Record<string, unknown>)[k] = r ? Math.min(r[1], Math.max(r[0], v)) : v;
+    } else if (typeof v === 'string') {
+      if (CHOICES[k]?.includes(v)) (out as Record<string, unknown>)[k] = v;
+    } else {
+      (out as Record<string, unknown>)[k] = v;
+    }
+  }
+  return out;
+}
+
 function load(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...defaultSettings, ...JSON.parse(raw) };
-  } catch { /* storage unavailable */ }
+    if (raw) return sanitize(JSON.parse(raw));
+  } catch { /* storage unavailable or corrupt */ }
   return { ...defaultSettings };
 }
 

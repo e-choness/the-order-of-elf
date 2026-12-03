@@ -18,6 +18,13 @@ import {
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { settings, onSettings, type Quality } from './settings';
+import { setViewportHeight } from '../fx/particles';
+
+/**
+ * uTime wraps at a multiple of 2π: every animated term in the grading shader uses an
+ * integer frequency, so the wrap is seamless and float precision never degrades.
+ */
+const TIME_WRAP = Math.PI * 2 * 100;
 
 const stealthFrag = /* glsl */ `
 uniform float uTime;
@@ -83,24 +90,21 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 }
 `;
 
+const STEALTH_DEFAULTS: Record<string, number> = {
+  uTime: 0, uAlert: 0, uSuspicion: 0, uInvisible: 0, uSight: 0, uMorph: 0,
+  uExposure: 1, uFade: 0, uFrost: 0.35, uGrain: 0.012, uHurt: 0,
+};
+
 export class StealthEffect extends Effect {
   constructor() {
     super('StealthEffect', stealthFrag, {
       blendFunction: BlendFunction.NORMAL,
-      uniforms: new Map<string, THREE.Uniform>([
-        ['uTime', new THREE.Uniform(0)],
-        ['uAlert', new THREE.Uniform(0)],
-        ['uSuspicion', new THREE.Uniform(0)],
-        ['uInvisible', new THREE.Uniform(0)],
-        ['uSight', new THREE.Uniform(0)],
-        ['uMorph', new THREE.Uniform(0)],
-        ['uExposure', new THREE.Uniform(1.0)],
-        ['uFade', new THREE.Uniform(0)],
-        ['uFrost', new THREE.Uniform(0.35)],
-        ['uGrain', new THREE.Uniform(0.012)],
-        ['uHurt', new THREE.Uniform(0)],
-      ]),
+      uniforms: new Map(Object.entries(STEALTH_DEFAULTS).map(([k, v]) => [k, new THREE.Uniform(v)])),
     });
+  }
+  /** back to neutral grading (no alert tint, spell effects or fade) — keeps the clock running */
+  reset() {
+    for (const [k, v] of Object.entries(STEALTH_DEFAULTS)) if (k !== 'uTime') this.set(k, v);
   }
   set(name: string, v: number) {
     this.uniforms.get(name)!.value = v;
@@ -113,8 +117,8 @@ export class StealthEffect extends Effect {
 export class Renderer {
   gl: THREE.WebGLRenderer;
   composer: EffectComposer;
+  /** long-lived: the game drives its uniforms; holds no GPU resources of its own */
   stealth: StealthEffect;
-  private bloom: BloomEffect;
   private ao: N8AOPostPass | null = null;
   private renderPass: RenderPass;
   private passes: EffectPass[] = [];
@@ -144,14 +148,6 @@ export class Renderer {
     this.composer = new EffectComposer(this.gl, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
     this.renderPass = new RenderPass(this.scene, this.camera);
     this.stealth = new StealthEffect();
-    this.bloom = new BloomEffect({
-      intensity: 1.15,
-      luminanceThreshold: 0.72,
-      luminanceSmoothing: 0.25,
-      mipmapBlur: true,
-      radius: 0.72,
-      kernelSize: KernelSize.LARGE,
-    });
     this.quality = settings.quality;
     this.buildPipeline();
     window.addEventListener('resize', () => this.resize());
@@ -171,14 +167,19 @@ export class Renderer {
     this.scene = scene;
     this.camera = camera;
     camera.fov = settings.fov;
+    // a new scene starts with neutral grading: no alert tint or spell left over from a mission
+    this.stealth.reset();
     this.buildPipeline();
     this.resize();
   }
 
   private buildPipeline() {
     this.composer.removeAllPasses();
-    for (const p of this.passes) p.dispose?.();
-    (this.ao as unknown as { dispose?: () => void } | null)?.dispose?.();
+    this.renderPass.dispose();
+    // EffectPass.dispose() also disposes its effects, so every effect except the
+    // resource-free stealth grade is created fresh for each pipeline below
+    for (const p of this.passes) p.dispose();
+    this.ao?.dispose();
     this.passes = [];
     const q = this.quality;
     this.renderPass = new RenderPass(this.scene, this.camera);
@@ -198,7 +199,15 @@ export class Renderer {
       this.ao = null;
     }
     if (q !== 'low') {
-      const bp = new EffectPass(this.camera, this.bloom);
+      const bloom = new BloomEffect({
+        intensity: 1.15,
+        luminanceThreshold: 0.72,
+        luminanceSmoothing: 0.25,
+        mipmapBlur: true,
+        radius: 0.72,
+        kernelSize: KernelSize.LARGE,
+      });
+      const bp = new EffectPass(this.camera, bloom);
       this.passes.push(bp);
       this.composer.addPass(bp);
     }
@@ -227,10 +236,11 @@ export class Renderer {
     this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    setViewportHeight(h * pr);
   }
 
   render(dt: number) {
-    this.stealth.set('uTime', this.stealth.get('uTime') + dt);
+    this.stealth.set('uTime', (this.stealth.get('uTime') + dt) % TIME_WRAP);
     this.composer.render(dt);
   }
 }

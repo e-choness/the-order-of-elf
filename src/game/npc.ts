@@ -477,9 +477,8 @@ export class NPC {
       }
       case 'alert': {
         pose = 'run';
-        if (vis > 0.05) {
-          if (!this.goal || this.goal.distanceTo(pl.pos) > 0.8) this.goTo(pl.pos);
-        }
+        // re-path when the elf has moved (flat distance: an elf on a table must not trigger A* every frame)
+        if (vis > 0.05 && (!this.goal || flatDist(this.goal, pl.pos) > 0.8)) this.goTo(pl.pos);
         if (this.isHuman && distToPlayer < 0.85 && vis > 0.05) this.ctx.onCaught(this);
         if (this.isPet && distToPlayer < 1.2) { pose = 'alert'; this.faceToward(pl.pos, dt, 6); this.speed = 0; break; }
         if (!this.arrived(0.5)) this.followPath(dt, this.runSpeed);
@@ -590,7 +589,7 @@ export class NPC {
       case 'befriended': {
         // follow the elf around at a polite distance, tail wagging
         if (distToPlayer > 2.2) {
-          if (!this.goal || this.goal.distanceTo(pl.pos) > 1.2) this.goTo(pl.pos);
+          if (!this.goal || flatDist(this.goal, pl.pos) > 1.2) this.goTo(pl.pos);
           this.followPath(dt, this.walkSpeed * 1.6);
           pose = 'walk';
         } else {
@@ -639,7 +638,7 @@ export class NPC {
     this.body.root.position.y = this.rootY;
     this.body.root.rotation.y = this.heading;
     const seated = this.state === 'routine' && this.timer >= 0 && this.activity?.seatY != null && pose !== 'sleep';
-    this.body.update(dt, this.speed > 0.05 && (pose === 'walk' || pose === 'run') ? pose : pose === 'walk' || pose === 'run' ? 'stand' : pose, this.speed, this.headYaw, this.headPitch, time, seated || (this.state === 'converse' && false));
+    this.body.update(dt, this.speed > 0.05 && (pose === 'walk' || pose === 'run') ? pose : pose === 'walk' || pose === 'run' ? 'stand' : pose, this.speed, this.headYaw, this.headPitch, time, seated);
     this.updateCone(time);
   }
 
@@ -728,11 +727,10 @@ export class NPC {
     this.coneMat.color.setHex(c);
     this.coneMat.opacity = this.state === 'alert' ? 0.22 + Math.sin(time * 10) * 0.06 : this.awareness > 0.25 ? 0.16 : 0.07;
   }
+}
 
-  dispose() {
-    this.ctx.scene.remove(this.body.root);
-    this.ctx.scene.remove(this.cone);
-  }
+function flatDist(a: THREE.Vector3, b: THREE.Vector3) {
+  return Math.hypot(a.x - b.x, a.z - b.z);
 }
 
 export function angleDiff(a: number, b: number) {

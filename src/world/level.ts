@@ -13,6 +13,15 @@ import { NavGrid } from './nav';
 import { FX } from '../fx/particles';
 import { preloadModels } from '../core/assets';
 
+/**
+ * Canvas text (stocking labels, posters, calendars) silently falls back to a system
+ * font unless the web font is already loaded, so fetch the faces decor uses first.
+ */
+function loadCanvasFonts() {
+  const faces = ['700 64px "Fraunces Variable"', '900 46px "Fraunces Variable"', '600 16px "Nunito Variable"'];
+  return Promise.allSettled(faces.map((f) => document.fonts.load(f)));
+}
+
 export class Level {
   def: LevelDef;
   scene = new THREE.Scene();
@@ -54,7 +63,7 @@ export class Level {
 
   async load(shadowSize: number, onProgress?: (p: number) => void) {
     const def = this.def;
-    await preloadModels(Level.modelsFor(def), onProgress);
+    await Promise.all([preloadModels(Level.modelsFor(def), onProgress), loadCanvasFonts()]);
     const s = this.scene;
     s.background = new THREE.Color(0x05060f);
     s.fog = new THREE.FogExp2(0x0b1022, 0.012);

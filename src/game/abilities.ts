@@ -8,6 +8,7 @@ import { audio } from '../core/audio';
 import type { SightToy } from './interact';
 import { F } from '../world/physics';
 import { nutcracker } from './interact';
+import { disposeObject } from '../core/dispose';
 
 export type AbilityId = 'shimmer' | 'morph' | 'sight' | 'lure';
 
@@ -116,7 +117,7 @@ export class Abilities {
     // active spells
     if (this.active === 'shimmer') {
       this.activeTime -= dt;
-      g.renderer.stealth.set('uInvisible', Math.min(1, this.activeTime * 2, 1));
+      g.renderer.stealth.set('uInvisible', Math.min(1, this.activeTime * 2));
       if (Math.random() < dt * 30) g.fx.glitter.emit({ pos: g.player.chest.add(new THREE.Vector3((Math.random() - 0.5) * 0.4, 0, (Math.random() - 0.5) * 0.4)), vel: new THREE.Vector3(0, 0.3, 0), life: [0.5, 1], size: [0.02, 0.04], color: [0x9be7ff, 0xffffff] });
       if (this.activeTime <= 0) this.endActive();
     } else if (this.active === 'morph') {
@@ -209,9 +210,9 @@ export class Abilities {
 
   private updateMorph(dt: number) {
     const g = this.g;
-    const inp = g.input;
-    this.morphYaw -= inp.mouseDX * 0.003;
-    this.morphPitch = THREE.MathUtils.clamp(this.morphPitch - inp.mouseDY * 0.003, -1.2, 0.3);
+    const [dy, dp] = g.player.lookDelta(0.003);
+    this.morphYaw += dy;
+    this.morphPitch = THREE.MathUtils.clamp(this.morphPitch + dp, -1.2, 0.3);
     const cam = g.player.camera;
     const center = g.player.pos.clone().setY(g.player.pos.y + 0.4);
     const off = new THREE.Vector3(Math.sin(this.morphYaw) * Math.cos(this.morphPitch), -Math.sin(this.morphPitch), Math.cos(this.morphYaw) * Math.cos(this.morphPitch)).multiplyScalar(1.6);
@@ -228,8 +229,9 @@ export class Abilities {
     const g = this.g;
     const toy = this.sightToy!;
     const inp = g.input;
-    this.sightYaw -= inp.mouseDX * 0.0022;
-    this.sightPitch = THREE.MathUtils.clamp(this.sightPitch - inp.mouseDY * 0.0022, -1.2, 1.0);
+    const [dy, dp] = g.player.lookDelta();
+    this.sightYaw += dy;
+    this.sightPitch = THREE.MathUtils.clamp(this.sightPitch + dp, -1.2, 1.0);
     const cam = g.player.camera;
     cam.position.copy(toy.eye);
     cam.rotation.set(this.sightPitch, this.sightYaw, 0);
@@ -267,6 +269,7 @@ export class Abilities {
       if (this.morphMesh) {
         g.fx.smoke.emit({ pos: this.morphMesh.position.clone().setY(0.4), count: 10, posJitter: 0.3, spread: 0.6, life: [0.6, 1.1], size: [0.3, 0.45], endSize: 2, color: 0xf0e6ff, alpha: 0.6 });
         g.scene.remove(this.morphMesh);
+        disposeObject(this.morphMesh);
       }
       this.morphMesh = null;
       g.renderer.stealth.set('uMorph', 0);
@@ -343,7 +346,12 @@ export class Abilities {
       g.onNpcDusted(npc);
     } else {
       // anyone standing in the cloud gets drowsy too
-      for (const n of g.npcs) if (n.pos.distanceTo(at) < 1.3) { n.stunFor(5); g.stats.dusted++; }
+      for (const n of g.npcs) {
+        if (n.pos.distanceTo(at) >= 1.3) continue;
+        n.stunFor(5);
+        g.stats.dusted++;
+        g.onNpcDusted(n);
+      }
     }
   }
 
@@ -398,6 +406,7 @@ export class Abilities {
         if (b.t > 6) {
           g.fx.burst(b.mesh.position, [0xffd36e, 0xffffff], 20, 1);
           g.scene.remove(b.mesh);
+          disposeObject(b.mesh);
           this.bells.splice(i, 1);
         }
       }

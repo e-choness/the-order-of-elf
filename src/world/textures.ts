@@ -11,7 +11,8 @@ function canvas(w: number, h = w) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  return [c, c.getContext('2d')!] as const;
+  // generators read pixels back (noise passes), so keep the canvas CPU-side
+  return [c, c.getContext('2d', { willReadFrequently: true })!] as const;
 }
 
 function finish(c: HTMLCanvasElement, key: string, repeat = 1) {

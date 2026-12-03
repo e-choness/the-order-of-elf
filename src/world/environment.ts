@@ -6,6 +6,8 @@ import type { LevelDef } from '../levels/types';
 import { makeProp } from './props';
 import { snowTexture, mulberry } from './textures';
 import { F, type PhysicsWorld } from './physics';
+import { viewportHeight, type FX } from '../fx/particles';
+import { bulbMaterial } from './lights';
 
 const skyVert = /* glsl */ `
 varying vec3 vDir;
@@ -63,7 +65,7 @@ const snowVert = /* glsl */ `
 uniform float uTime;
 uniform vec3 uCenter;
 uniform vec4 uHole; // minX, minZ, maxX, maxZ of the house (no snow inside)
-uniform float uScale;
+uniform float uViewH;
 attribute float aSeed;
 varying float vA;
 void main() {
@@ -78,7 +80,7 @@ void main() {
   float inside = step(uHole.x - 0.3, p.x) * step(p.x, uHole.z + 0.3) * step(uHole.y - 0.3, p.z) * step(p.z, uHole.w + 0.3) * step(p.y, 3.4);
   vA = (1.0 - inside) * (0.5 + aSeed * 0.5);
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
-  gl_PointSize = (1.0 + aSeed * 2.0) * uScale / max(0.1, -mv.z);
+  gl_PointSize = (1.0 + aSeed * 2.0) * uViewH * 0.06 / max(0.1, -mv.z);
   gl_Position = projectionMatrix * mv;
 }`;
 
@@ -226,7 +228,7 @@ export class Environment {
 
     // eave string lights around the house
     const n = Math.floor(((bx1 - bx0) + (bz1 - bz0)) * 2 * 3);
-    const inst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 8, 6), new THREE.MeshStandardMaterial({ color: 0, emissive: 0xffffff, emissiveIntensity: 3 }), n);
+    const inst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 8, 6), bulbMaterial(3), n);
     const pal = ['#ff4d5e', '#ffd166', '#06d6a0', '#4cc9f0', '#ffffff'].map((c) => new THREE.Color(c));
     const per = [(bx1 - bx0), (bz1 - bz0), (bx1 - bx0), (bz1 - bz0)];
     const total = per.reduce((s, v) => s + v, 0);
@@ -275,7 +277,7 @@ export class Environment {
           uTime: { value: 0 },
           uCenter: { value: new THREE.Vector3(cx, 0, cz) },
           uHole: { value: new THREE.Vector4(bx0, bz0, bx1, bz1) },
-          uScale: { value: window.innerHeight * 0.06 },
+          uViewH: viewportHeight,
         },
       }),
     );
@@ -284,7 +286,7 @@ export class Environment {
     this.chimneySmoke = new THREE.Vector3(level.chimney[0], 5.2, level.chimney[2]);
   }
 
-  update(dt: number, time: number, camPos: THREE.Vector3, fx?: import('../fx/particles').FX) {
+  update(dt: number, time: number, camPos: THREE.Vector3, fx?: FX) {
     (this.sky.material as THREE.ShaderMaterial).uniforms.uTime.value = time;
     this.sky.position.copy(camPos);
     const su = (this.snow.material as THREE.ShaderMaterial).uniforms;

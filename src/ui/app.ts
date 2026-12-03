@@ -51,6 +51,7 @@ export class App {
   private loadout: AbilityId[] = ['shimmer', 'sight'];
   private clickToPlay: HTMLElement | null = null;
   private fadeEl: HTMLElement;
+  private resultTimers: number[] = [];
 
   constructor(root: HTMLElement) {
     this.renderer = new Renderer(root);
@@ -74,7 +75,8 @@ export class App {
     }
     try {
       const l = JSON.parse(localStorage.getItem('elf.loadout') ?? 'null');
-      if (Array.isArray(l) && l.length === 2) this.loadout = l;
+      // only accept two distinct, known spells (ids may change between versions)
+      if (Array.isArray(l) && l.length === 2 && l[0] !== l[1] && l.every((x) => typeof x === 'string' && x in ABILITIES)) this.loadout = l;
     } catch { /* ignore */ }
     // Hovering buttons makes a soft tick
     document.addEventListener('pointerover', (e) => {
@@ -149,6 +151,8 @@ export class App {
   // ---------------------------------------------------------------- screens
 
   private setScreen(s: Screen, el: HTMLElement | null) {
+    // results-screen jingles must not fire into the next screen (e.g. over the next mission)
+    if (s !== 'results') { this.resultTimers.forEach((t) => clearTimeout(t)); this.resultTimers = []; }
     this.screen = s;
     this.screenEl?.remove();
     this.screenEl = el;
@@ -377,7 +381,14 @@ export class App {
     this.clickToPlay = el;
   }
 
+  private hideClickToPlay() {
+    this.clickToPlay?.remove();
+    this.clickToPlay = null;
+  }
+
   private disposeGame() {
+    // the overlay belongs to the mission: quitting or restarting must not leave it over the menus
+    this.hideClickToPlay();
     if (this.game) {
       this.game.dispose();
       this.game = null;
@@ -536,8 +547,7 @@ export class App {
   private onEnd(r: MissionResult) {
     const g = this.game!;
     this.overlays.forceClose();
-    this.clickToPlay?.remove();
-    this.clickToPlay = null;
+    this.hideClickToPlay();
     this.input.unlock();
     this.hud.show(false);
     const def = g.def;
@@ -562,8 +572,11 @@ export class App {
       recordMission(def.id, { completed: true, bestEnding: ending as 'promotion', bestRank: stars, bestTime: r.time, ghost });
     } else recordMission(def.id, { completed: false, bestRank: 0 });
     audio.music.stop();
-    window.setTimeout(() => audio.play(ending === 'promotion' ? 'music/win' : ending === 'recognition' ? 'music/partial' : ending === 'caught' ? 'music/caught' : 'music/lose', { bus: 'music', volume: 0.7, vary: 0 }), 300);
-    window.setTimeout(() => audio.music.play('deckTheHalls'), 4500);
+    const jingle = ending === 'promotion' ? 'music/win' : ending === 'recognition' ? 'music/partial' : ending === 'caught' ? 'music/caught' : 'music/lose';
+    this.resultTimers.push(
+      window.setTimeout(() => audio.play(jingle, { bus: 'music', volume: 0.7, vary: 0 }), 300),
+      window.setTimeout(() => audio.music.play('deckTheHalls'), 4500),
+    );
 
     const medals: string[] = [];
     if (ghost) medals.push('👻 Silent Night — never spotted');
@@ -774,7 +787,7 @@ export class App {
 
 function roleOf(n: import('../levels/types').NPCDef) {
   const r: Record<string, string> = { adult: 'Parent', kid: 'The child', teen: 'Teenager', elder: 'Grandparent', dog: 'Dog — keen nose', cat: 'Cat — talks to elves', robot: 'Robot vacuum' };
-  return n.barks?.giveUp ? r[n.kind] : r[n.kind];
+  return r[n.kind];
 }
 
 function clueCard(c: ClueDef, known: boolean) {

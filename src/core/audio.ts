@@ -498,6 +498,9 @@ export class MusicEngine {
   private ostBus: GainNode;
   private percBus: GainNode;
   private timer: number | null = null;
+  /** song switch waiting for the fade-out to finish */
+  private pending: number | null = null;
+  private pendingSong: Song | null = null;
   private nextTime = 0;
   private beat = 0; // global beat counter
   private melIdx = 0;
@@ -524,10 +527,23 @@ export class MusicEngine {
 
   play(id: keyof typeof SONGS | null, fade = 1.2) {
     const ctx = this.a.ctx;
-    if (id && this.song === SONGS[id]) return;
+    const want = id ? SONGS[id] : null;
+    // already playing it, or already fading towards it
+    if (this.pending ? this.pendingSong === want : want && this.song === want) return;
+    if (this.pending != null) {
+      clearTimeout(this.pending);
+      this.pending = null;
+      // a fade was cut short: if the current song was asked for again, just bring it back up
+      if (want && this.song === want) {
+        this.out.gain.cancelScheduledValues(ctx.currentTime);
+        this.out.gain.setTargetAtTime(0.9, ctx.currentTime, 0.4);
+        return;
+      }
+    }
     this.out.gain.cancelScheduledValues(ctx.currentTime);
     this.out.gain.setTargetAtTime(0, ctx.currentTime, fade / 4);
     const start = () => {
+      this.pending = null;
       this.stopTimer();
       this.song = id ? SONGS[id] : null;
       if (!this.song) return;
@@ -542,8 +558,10 @@ export class MusicEngine {
       this.out.gain.setTargetAtTime(0.9, ctx.currentTime, 0.4);
       this.timer = window.setInterval(() => this.schedule(), 40);
     };
-    if (this.song) window.setTimeout(start, fade * 600);
-    else start();
+    if (this.song) {
+      this.pendingSong = want;
+      this.pending = window.setTimeout(start, fade * 600);
+    } else start();
   }
 
   stop() { this.play(null); }

@@ -19,6 +19,19 @@ const DEFAULTS: Record<LightDef['kind'], { color: string; intensity: number; ran
   fridge: { color: '#e8f6ff', intensity: 3, range: 3.5, y: 1 },
 };
 
+/**
+ * Unlit material for instanced string lights. Per-instance colours multiply the base
+ * colour (never emissive), so this is what lets each bulb show its own colour; the
+ * >1 base value lets them bloom in the half-float pipeline.
+ */
+export function bulbMaterial(brightness: number) {
+  const m = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  m.color.multiplyScalar(brightness);
+  return m;
+}
+
+const TREE_BULB_BRIGHTNESS = 2;
+
 export class LightSource {
   def: LightDef;
   light: THREE.PointLight;
@@ -112,8 +125,7 @@ export class LightSource {
   private buildTreeLights(parent: THREE.Object3D) {
     const n = 90;
     const geo = new THREE.SphereGeometry(0.015, 8, 6);
-    const mat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveIntensity: 2, toneMapped: true });
-    const inst = new THREE.InstancedMesh(geo, mat, n);
+    const inst = new THREE.InstancedMesh(geo, bulbMaterial(TREE_BULB_BRIGHTNESS), n);
     const palette = ['#ff4d5e', '#ffd166', '#06d6a0', '#4cc9f0', '#f72585', '#ffffff'].map((c) => new THREE.Color(c));
     const m = new THREE.Matrix4();
     const H = 2.2;
@@ -163,7 +175,7 @@ export class LightSource {
     }
     const k = this.def.kind;
     if (!this.isLit()) {
-      if (this.twinkle) (this.twinkle.material as THREE.MeshStandardMaterial).emissiveIntensity = 0;
+      if (this.twinkle) (this.twinkle.material as THREE.MeshBasicMaterial).color.setScalar(0);
       return;
     }
     if (k === 'fire') {
@@ -205,7 +217,7 @@ export class LightSource {
         inst.setColorAt(i, c);
       }
       inst.instanceColor!.needsUpdate = true;
-      (inst.material as THREE.MeshStandardMaterial).emissiveIntensity = 2;
+      (inst.material as THREE.MeshBasicMaterial).color.setScalar(TREE_BULB_BRIGHTNESS);
       this.light.intensity = this.baseIntensity * (0.85 + 0.15 * Math.sin(time * 1.3));
     }
   }

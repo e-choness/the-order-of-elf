@@ -21,6 +21,21 @@ export class HudView implements Hud {
   private toastsEl: HTMLElement;
   private lastPrompt = '';
   private hideClass = '';
+  private lastHint: string | null = null;
+  /** last value written per element/key, so per-frame updates only touch the DOM on change */
+  private written = new Map<string, string>();
+
+  private setHtml(key: string, el: HTMLElement, html: string) {
+    if (this.written.get(key) === html) return;
+    this.written.set(key, html);
+    el.innerHTML = html;
+  }
+
+  private setText(key: string, el: HTMLElement, text: string) {
+    if (this.written.get(key) === text) return;
+    this.written.set(key, text);
+    el.textContent = text;
+  }
 
   constructor(parent: HTMLElement) {
     this.root = h('div', { class: 'layer hud' });
@@ -100,8 +115,8 @@ export class HudView implements Hud {
     const [hh, mm] = g.clock();
     const ampm = hh >= 12 && hh < 24 ? 'PM' : 'AM';
     const h12 = hh % 12 === 0 ? 12 : hh % 12;
-    this.els.clockB.textContent = `${h12}:${String(mm).padStart(2, '0')}`;
-    (this.els.clock.querySelector('span') as HTMLElement).textContent = `${ampm} · Santa lands at midnight`;
+    this.setText('clock', this.els.clockB, `${h12}:${String(mm).padStart(2, '0')}`);
+    this.setText('ampm', this.els.clock.querySelector('span') as HTMLElement, `${ampm} · Santa lands at midnight`);
     const left = g.def.minutes * 60 - g.time;
     this.els.clock.classList.toggle('late', left < 60);
     // clues
@@ -110,9 +125,9 @@ export class HudView implements Hud {
     const need = g.def.minCluesForReport;
     const n = g.found.length;
     const total = g.def.clues.length;
-    this.els.obj.innerHTML = `
+    this.setHtml('obj', this.els.obj, `
       <div class="${n >= total ? 'done' : ''}">${n >= total ? '✔' : '❄'} Gather evidence — ${n}/${total} clues</div>
-      <div class="${n >= need ? '' : 'dim'}">${n >= need ? '🔥 Report via the chimney when ready' + (n >= total ? ` · or press ${kbd('3')}` : '') : `🔒 Report unlocks at ${need} clues`}</div>`;
+      <div class="${n >= need ? '' : 'dim'}">${n >= need ? '🔥 Report via the chimney when ready' + (n >= total ? ` · or press ${kbd('3')}` : '') : `🔒 Report unlocks at ${need} clues`}</div>`);
 
     // detection
     const det = g.detection;
@@ -125,7 +140,7 @@ export class HudView implements Hud {
     if (maxAware >= 2 || g.npcs.some((x) => x.state === 'alert')) { label = 'Spotted!'; cls = 'alert'; }
     else if (g.npcs.some((x) => x.state === 'search')) { label = 'They’re searching…'; cls = 'sus'; }
     else if (maxAware > 0.25) { label = 'Suspicious…'; cls = 'sus'; }
-    this.els.detLabel.textContent = label;
+    this.setText('detLabel', this.els.detLabel, label);
     this.els.detLabel.className = `label ${cls}`;
 
     // light gem
@@ -135,8 +150,8 @@ export class HudView implements Hud {
     star.style.setProperty('--gc', col);
     star.style.setProperty('--glow', `${4 + v * 26}px`);
     star.style.opacity = String(0.55 + v * 0.45);
-    this.els.stanceL.textContent = g.playerState.inBox ? 'In a box' : g.hiding ? 'Hiding' : g.player.crouched ? 'Crouched' : g.player.sprinting ? 'Sprinting' : 'Standing';
-    this.els.stanceR.textContent = g.playerState.invisible ? 'Invisible' : v < 0.15 ? 'Shadowed' : v < 0.45 ? 'Dim' : v < 0.75 ? 'Lit' : 'Bright';
+    this.setText('stanceL', this.els.stanceL, g.playerState.inBox ? 'In a box' : g.hiding ? 'Hiding' : g.player.crouched ? 'Crouched' : g.player.sprinting ? 'Sprinting' : 'Standing');
+    this.setText('stanceR', this.els.stanceR, g.playerState.invisible ? 'Invisible' : v < 0.15 ? 'Shadowed' : v < 0.45 ? 'Dim' : v < 0.75 ? 'Lit' : 'Bright');
 
     // noise meter: how far your last sound carried
     const age = g.time - g.lastNoise.t;
@@ -241,7 +256,7 @@ export class HudView implements Hud {
           el.classList.add('tag');
           inner += `<div class="dot"></div>${esc(n.name)} · ${dist.toFixed(0)}m`;
         }
-        el.innerHTML = inner;
+        this.setHtml(`m:${id}`, el, inner);
       } else if (n.state === 'alert' || aw > 0.25) {
         // off-screen arrow at the edge pointing toward them
         const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
@@ -251,12 +266,14 @@ export class HudView implements Hud {
         el.className = 'marker';
         el.style.left = `${cx + Math.cos(a) * cx * 0.88}px`;
         el.style.top = `${cy + Math.sin(a) * cy * 0.8}px`;
-        el.innerHTML = `<div class="edge ${n.state === 'alert' ? 'alert' : ''}" style="transform: rotate(${a + Math.PI / 2}rad)"></div>`;
+        // keep the arrow element and just rotate it, rather than re-parsing HTML every frame
+        this.setHtml(`m:${id}`, el, `<div class="edge ${n.state === 'alert' ? 'alert' : ''}"></div>`);
+        (el.firstElementChild as HTMLElement).style.transform = `rotate(${a + Math.PI / 2}rad)`;
       } else {
-        el.innerHTML = '';
+        this.setHtml(`m:${id}`, el, '');
       }
     }
-    for (const [id, el] of this.markers) if (!seen.has(id)) { el.remove(); this.markers.delete(id); }
+    for (const [id, el] of this.markers) if (!seen.has(id)) { el.remove(); this.markers.delete(id); this.written.delete(`m:${id}`); }
 
     // blue diamonds over Second Sight toys (as in the original)
     const hasSight = !!g.abilities.keyFor('sight');
@@ -313,8 +330,9 @@ export class HudView implements Hud {
 
   hint(text: string | null) {
     const el = this.els.hint;
-    if (!text) { el.classList.add('hidden'); return; }
-    if (this.els.hintTxt.innerHTML !== text) {
+    if (!text) { el.classList.add('hidden'); this.lastHint = null; return; }
+    if (this.lastHint !== text) {
+      this.lastHint = text;
       this.els.hintTxt.innerHTML = text;
       el.classList.remove('hidden');
       el.style.animation = 'none';
@@ -330,5 +348,8 @@ export class HudView implements Hud {
     this.markers.clear();
     this.toyMarkers.clear();
     this.lastPrompt = '';
+    this.lastHint = null;
+    this.written.clear();
+    this.els.hint.classList.add('hidden');
   }
 }
