@@ -34,7 +34,7 @@
 </p>
 
 <!-- countdown:start -->
-<p align="center"><img alt="Countdown to Christmas" src="https://img.shields.io/badge/%F0%9F%8E%85%20It%E2%80%99s-Christmas%20Eve%20%E2%80%94%20elves%20deployed!-E8C062?style=for-the-badge"></p>
+<p align="center"><img alt="Countdown to Christmas" src="https://img.shields.io/badge/%F0%9F%8E%84-Merry%20Christmas!-1F5A45?style=for-the-badge"></p>
 <!-- countdown:end -->
 
 <p align="center">
